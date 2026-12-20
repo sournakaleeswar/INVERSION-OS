@@ -1,0 +1,12 @@
+name: INVERSION-OS Tests
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install requests pytest pytest-cov aws-lambda-powertools boto3 cedarpy || pip install requests pytest pytest-cov aws-lambda-powertools boto3
+      - run: pytest -v --tb=short

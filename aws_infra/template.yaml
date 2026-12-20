@@ -1,0 +1,27 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: INVERSION-OS Winter Risk Intelligence (SAM Template — local handler verified)
+
+Globals:
+  Function:
+    Timeout: 30
+    Runtime: python3.13
+    MemorySize: 256
+    Environment:
+      Variables:
+        POWERTOOLS_SERVICE_NAME: inversion-os
+        INVERSION_MODE: local
+
+Resources:
+  RiskProcessorFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ..
+      Handler: aws_infra.handlers.processor.lambda_handler
+      Description: Runs terrain/atmosphere screening, deterministic advisors, Cedar policy gate, and SHA-256 audit chain.
+      Events:
+        RiskCheckApi:
+          Type: Api
+          Properties:
+            Path: /assess
+            Method: post

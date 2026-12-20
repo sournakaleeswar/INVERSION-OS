@@ -1,0 +1,7 @@
+requests
+pytest
+pytest-cov
+aws-lambda-powertools
+boto3
+# Optional (requires Rust compiler; installs on Linux x86_64 / GitHub Actions CI):
+# cedarpy

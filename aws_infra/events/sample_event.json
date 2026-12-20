@@ -1,0 +1,9 @@
+{
+  "request_id": "demo-delhi-001",
+  "lat": 28.6139,
+  "lon": 77.2090,
+  "principal_role": "operator",
+  "action": "publish_advisory",
+  "corridor_id": "delhi-agra",
+  "human_approved": false
+}
