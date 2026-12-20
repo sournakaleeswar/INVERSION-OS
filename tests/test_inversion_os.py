@@ -175,3 +175,39 @@ def test_lambda_handler_invalid_json_body():
 
     resp = processor.lambda_handler({"httpMethod": "POST", "body": "{bad-json"})
     assert resp["statusCode"] == 400
+
+
+def test_lambda_handler_base64_and_integrity(monkeypatch):
+    import base64
+    import json
+    from aws_infra.handlers import processor
+
+    monkeypatch.setattr(
+        processor,
+        "ingest_point_telemetry",
+        lambda lat, lon: {
+            "elevation": {"grid": [[200.0] * 5 for _ in range(5)]},
+            "weather": {"current": {}, "quality": {"age_minutes": 8.0}},
+            "air_quality": {"current": {}},
+        },
+    )
+    monkeypatch.setattr(processor, "assess_location_risk", lambda g, w, a: {"composite_risk_score": 38.0})
+    monkeypatch.setattr(processor, "run_all_advisors", lambda a: {"evidence": {"evidence_ratio": 1.0}, "advisories": []})
+
+    raw = json.dumps({"lat": 28.6139, "lon": 77.209, "request_id": "test-b64-unique-1"}).encode("utf-8")
+    resp = processor.lambda_handler({
+        "httpMethod": "POST",
+        "isBase64Encoded": True,
+        "body": base64.b64encode(raw).decode("utf-8"),
+    })
+    body = json.loads(resp["body"])
+    assert resp["statusCode"] == 200
+    assert body["audit_integrity"] == "VALID"
+    assert body["idempotency_store"] == "in_memory_process"
+
+
+def test_lambda_handler_invalid_coordinates():
+    from aws_infra.handlers import processor
+
+    resp = processor.lambda_handler({"httpMethod": "POST", "body": '{"lat": 999, "lon": 77.2}'})
+    assert resp["statusCode"] == 400

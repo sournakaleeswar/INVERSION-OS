@@ -5,8 +5,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - run: pip install requests pytest pytest-cov aws-lambda-powertools boto3 cedarpy || pip install requests pytest pytest-cov aws-lambda-powertools boto3
-      - run: pytest -v --tb=short
+      - name: Install pinned dependencies (including real AWS Cedar)
+        run: pip install requests==2.34.2 pytest==9.2.0 pytest-cov==7.1.0 aws-lambda-powertools==3.42.1 boto3==1.45.5 cedarpy==4.12.2
+      - name: Syntax check
+        run: python -m compileall -q .
+      - name: Verify real cedarpy engine
+        run: python -c "from policy.cedar_gate import evaluate_policy; from policy.schemas import AdvisoryDecisionRequest; ok=evaluate_policy(AdvisoryDecisionRequest(principal_role='operator',action='publish_advisory',corridor_id='delhi-agra',data_age_minutes=10.0,evidence_ratio=1.0,composite_risk_score=40.0,human_approved=False)); bad=evaluate_policy(AdvisoryDecisionRequest(principal_role='operator',action='publish_advisory',corridor_id='delhi-agra',data_age_minutes=120.0,evidence_ratio=1.0,composite_risk_score=40.0,human_approved=False)); assert ok['engine']=='cedarpy' and ok['decision']=='PERMIT', ok; assert bad['engine']=='cedarpy' and bad['decision']=='FORBID', bad; print('REAL_CEDARPY_VERIFIED')"
+      - name: Run automated test suite
+        run: python -m pytest -v --tb=short
+      - name: Secret scan (Gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,75 @@
+<!doctype html><html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>INVERSION-OS Dashboard</title><style>
+*{box-sizing:border-box}body{margin:0;background:#0b1220;color:#e5edf7;font:14px/1.4 system-ui,sans-serif;padding:12px}
+.w{max-width:940px;margin:0 auto}h1{font-size:19px;margin:0;color:#fff}.sub{font-size:11px;color:#94a3b8}
+.hd,.btns{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.btns{justify-content:flex-start}button{border:0;border-radius:8px;padding:8px 12px;font-weight:600;cursor:pointer;font-size:12px}
+.b1{background:#2563eb;color:#fff}.b2{background:#1e293b;color:#e2e8f0;border:1px solid #334155}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-bottom:10px}
+.c{background:#111b2e;border:1px solid #22304a;border-radius:10px;padding:10px;margin-bottom:10px}
+.k{font-size:10px;color:#94a3b8;text-transform:uppercase}.v{font-size:19px;font-weight:700;margin-top:2px}.s{font-size:11px;color:#cbd5e1}
+.t{display:inline-block;padding:2px 7px;border-radius:99px;font-size:11px;font-weight:700}
+.LOW,.PERMIT,.VALID{background:#064e3b;color:#6ee7b7}.MODERATE,.LIMITED{background:#78350f;color:#fde68a}.HIGH,.POOR,.FORBID,.TAMPERED,.UNKNOWN{background:#7f1d1d;color:#fca5a5}
+.bars{display:flex;align-items:flex-end;gap:4px;height:90px;padding-top:16px}.bar{flex:1;min-width:16px;border-radius:4px 4px 0 0;position:relative;background:#334155}
+.bar span{position:absolute;top:-14px;left:0;right:0;font-size:9px;text-align:center;color:#cbd5e1}.best{background:#10b981}.worst{background:#ef4444}
+.tbl{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:11px}th,td{padding:4px;border:1px solid #22304a;text-align:center;white-space:nowrap}
+.log{background:#060c17;border:1px solid #22304a;border-radius:8px;padding:8px;font:11px ui-monospace,monospace;white-space:pre-wrap;color:#cbd5e1}
+</style></head>
+<body><div class="w">
+<div class="hd"><div><h1>INVERSION-OS</h1>
+<div class="sub">Delhi–Agra Demo Checkpoints • Terrain &amp; Winter Risk Screening (Human Review Required)</div></div>
+<span id="st" class="t MODERATE">READY</span></div>
+<div class="btns">
+<button class="b1" id="btnLive" onclick="loadLive()">Run Live Scan</button>
+<button class="b2" onclick="gov('/api/replay','Replay Check')">Test Replay</button>
+<button class="b2" onclick="gov('/api/stale','Stale Telemetry (120m)')">Test Stale (120m)</button>
+<button class="b2" onclick="gov('/api/tamper','Audit Tamper Check')">Test Tamper</button>
+</div>
+<div class="g" id="kpis"></div>
+<div class="c"><div class="k">3-Hour Departure Window Comparison (Forecast Proxy)</div>
+<div id="winNote" class="s">Click "Run Live Scan" to fetch live Open-Meteo data.</div>
+<div class="bars" id="bars"></div></div>
+<div class="c"><div class="k">Corridor Risk Matrix (Demo Checkpoints × UTC Hour)</div>
+<div class="tbl" id="mx"></div></div>
+<div class="c"><div class="k">Deterministic Advisors (Not LLM Agents)</div><div id="adv" class="s"></div></div>
+<div class="c"><div class="k">Policy Gate &amp; Audit Integrity</div><div id="pol" class="s"></div><div id="log" class="log">Governance check output appears here.</div></div>
+<div class="sub">Data: Open-Meteo (Copernicus DEM GLO-90 ≠ ~11 km weather resolution; CAMS AQ). Screening proxy only; CAPI is heuristic, replay store is in_memory_process.</div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+const badge=l=>`<span class="t ${esc(l)}">${esc(l)}</span>`;
+async function loadLive(){
+ const b=$('btnLive');b.disabled=true;$('st').textContent='SCANNING...';$('st').className='t MODERATE';
+ try{
+  const r=await fetch('/api/live');const d=await r.json();if(!r.ok)throw new Error(d.error||'API error');
+  const p=d.point,a=p.assessment,t=a.terrain,q=p.telemetry_meta.weather_quality,o=d.optimizer,pd=p.policy_decision;
+  $('st').textContent=`LIVE • age ${q.age_minutes}m`;$('st').className='t VALID';
+  $('kpis').innerHTML=
+   `<div class="c"><div class="k">Overall Risk</div><div class="v">${esc(a.composite_risk_score)} ${badge(a.overall_level)}</div><div class="s">Fog ${esc(a.fog.score)} • Frost ${esc(a.frost.score)}</div></div>`+
+   `<div class="c"><div class="k">Terrain (DEM Proxy)</div><div class="v">${esc(t.depression_depth_m)}m</div><div class="s">${esc(t.terrain_class)}</div></div>`+
+   `<div class="c"><div class="k">CAPI (Heuristic)</div><div class="v">${esc(a.capi_index)}</div><div class="s">Vent: ${badge(a.ventilation.level)}</div></div>`+
+   `<div class="c"><div class="k">Air Quality (CAMS)</div><div class="v">AQI ${esc(a.air_quality.us_aqi)}</div><div class="s">PM2.5: ${esc(a.air_quality.pm2_5)}</div></div>`;
+  $('winNote').textContent=`Best 3h window: ${o.best_start_hour_utc} (${o.best_window_score}) • Worst: ${o.worst_start_hour_utc} (${o.worst_window_score}) • ${o.note}`;
+  const ws=o.windows||[];const mx=Math.max(...ws.map(x=>x.mean_risk_score),1);
+  $('bars').innerHTML=ws.map(w=>{
+   const h=Math.max(10,Math.round(w.mean_risk_score/mx*70));
+   const cls=w.start_time_utc===o.best_start_hour_utc?'best':(w.start_time_utc===o.worst_start_hour_utc?'worst':'');
+   return `<div class="bar ${cls}" style="height:${h}px" title="${esc(w.start_time_utc)}: ${esc(w.mean_risk_score)}"><span>${esc(w.mean_risk_score)}</span></div>`;
+  }).join('');
+  const ts=d.corridor.times_utc.map(x=>x.slice(11,16));
+  $('mx').innerHTML='<table><tr><th>Checkpoint</th>'+ts.map(x=>`<th>${esc(x)}</th>`).join('')+'</tr>'+
+   d.corridor.checkpoints.map(c=>'<tr><td>'+esc(c.name)+' ('+esc(c.km)+'km)</td>'+c.hourly_risk.map(r=>`<td class="${esc(r.level)}">${esc(r.score??'?')}</td>`).join('')+'</tr>').join('')+'</table>';
+  $('adv').innerHTML=p.advisories.advisories.map(x=>`<div>${esc(x.agent)}: ${badge(x.risk_level)}</div>`).join('');
+  $('pol').innerHTML=`Decision: ${badge(pd.decision)} | Engine: <b>${esc(pd.engine)}</b> | Integrity: ${badge(p.audit_integrity)} | Store: <b>${esc(p.idempotency_store)}</b> | Hash: <code>${esc(p.audit_hash.slice(0,16))}...</code>`;
+  $('log').textContent=`Source: ${p.telemetry_meta.source}\nLive request idempotency_key: ${p.idempotency_key}`;
+ }catch(e){$('st').textContent='ERROR';$('st').className='t FORBID';$('log').textContent=e.message;}
+ b.disabled=false;
+}
+async function gov(url,label){
+ try{const r=await fetch(url);const d=await r.json();
+  $('log').textContent=`[${label}] HTTP ${r.status}\n`+JSON.stringify({decision:d.policy_decision?.decision,engine:d.policy_decision?.engine,idempotent_replay:d.idempotent_replay,store:d.idempotency_store,integrity:d.integrity||d.audit_integrity,tamper_detected:d.tamper_detected,reasons:d.policy_decision?.reasons||d.reason||d.error},null,2);
+ }catch(e){$('log').textContent=`[${label}] Error: ${e.message}`;}
+}
+</script></body></html>

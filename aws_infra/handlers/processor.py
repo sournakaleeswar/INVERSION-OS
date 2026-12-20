@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import json
 import os
@@ -23,6 +24,8 @@ def _is_api_gateway_event(event: Dict[str, Any]) -> bool:
 def _extract_payload(event: Dict[str, Any]) -> Dict[str, Any]:
     body = event.get("body")
     if isinstance(body, str) and body.strip():
+        if event.get("isBase64Encoded"):
+            body = base64.b64decode(body).decode("utf-8")
         parsed = json.loads(body)
         if not isinstance(parsed, dict):
             raise ValueError("JSON body must be an object")
@@ -56,23 +59,35 @@ def _event_key(payload: Dict[str, Any]) -> str:
 
 
 def lambda_handler(event: Dict[str, Any], context: Any = None) -> Dict[str, Any]:
-    """AWS Lambda Powertools handler supporting direct Lambda invoke and API Gateway proxy events."""
+    """AWS Lambda Powertools handler supporting direct invoke and API Gateway proxy events."""
     try:
         payload = _extract_payload(event)
-    except (json.JSONDecodeError, ValueError) as exc:
-        logger.warning("Rejected invalid JSON body", extra={"error": str(exc)})
+    except (json.JSONDecodeError, ValueError, UnicodeDecodeError) as exc:
+        logger.warning("Rejected invalid JSON/base64 body", extra={"error": str(exc)})
         return _format_response(event, {"statusCode": 400, "error": "Invalid JSON body"}, status_code=400)
+
+    try:
+        lat = float(payload.get("lat", 28.6139))
+        lon = float(payload.get("lon", 77.2090))
+        if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+            raise ValueError("Coordinates out of bounds")
+    except (TypeError, ValueError) as exc:
+        logger.warning("Rejected invalid coordinates", extra={"error": str(exc)})
+        return _format_response(event, {"statusCode": 400, "error": "Invalid lat/lon coordinates"}, status_code=400)
 
     key = _event_key(payload)
     if key in _PROCESSED_KEYS:
-        logger.info("Duplicate event skipped (idempotent)", extra={"idempotency_key": key})
+        logger.info("Duplicate event skipped (in-memory idempotency)", extra={"idempotency_key": key})
         return _format_response(
             event,
-            {"statusCode": 200, "idempotent_replay": True, "idempotency_key": key},
+            {
+                "statusCode": 200,
+                "idempotent_replay": True,
+                "idempotency_store": "in_memory_process",
+                "idempotency_key": key,
+            },
         )
 
-    lat = float(payload.get("lat", 28.6139))
-    lon = float(payload.get("lon", 77.2090))
     role = str(payload.get("principal_role", "operator"))
     action = str(payload.get("action", "publish_advisory"))
     corridor_id = str(payload.get("corridor_id", "delhi-agra"))
@@ -109,6 +124,7 @@ def lambda_handler(event: Dict[str, Any], context: Any = None) -> Dict[str, Any]
     )
     _PROCESSED_KEYS.add(key)
 
+    audit_check = _AUDIT_CHAIN.verify()
     mode = "aws_lambda_powertools" if os.environ.get("AWS_LAMBDA_FUNCTION_NAME") else "local_powertools_handler"
     metrics.add_metric(name="CompositeRiskScore", unit=MetricUnit.Count, value=comp_score)
     logger.info(
@@ -119,12 +135,18 @@ def lambda_handler(event: Dict[str, Any], context: Any = None) -> Dict[str, Any]
     result = {
         "statusCode": 200,
         "idempotent_replay": False,
+        "idempotency_store": "in_memory_process",
         "idempotency_key": key,
         "execution_mode": mode,
+        "telemetry_meta": {
+            "source": "Open-Meteo (Copernicus DEM GLO-90, Forecast ~11km, CAMS AQ)",
+            "weather_quality": telemetry["weather"]["quality"],
+        },
         "assessment": assessment,
         "advisories": advisories,
         "policy_decision": policy_result,
         "audit_hash": audit_entry["hash"],
-        "audit_chain_valid": _AUDIT_CHAIN.verify()["valid"],
+        "audit_chain_valid": audit_check["valid"],
+        "audit_integrity": audit_check["integrity"],
     }
     return _format_response(event, result)

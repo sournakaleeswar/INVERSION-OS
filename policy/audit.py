@@ -32,10 +32,28 @@ class AuditChain:
         expected_prev = "0" * 64
         for idx, entry in enumerate(self.entries):
             if entry.get("prev_hash") != expected_prev:
-                return {"valid": False, "broken_at_index": idx, "reason": "prev_hash mismatch"}
+                return {
+                    "valid": False,
+                    "integrity": "TAMPERED",
+                    "tamper_detected": True,
+                    "broken_at_index": idx,
+                    "reason": "prev_hash mismatch",
+                }
             body = {k: v for k, v in entry.items() if k != "hash"}
             recomputed = hashlib.sha256(_canonical_json(body).encode("utf-8")).hexdigest()
             if entry.get("hash") != recomputed:
-                return {"valid": False, "broken_at_index": idx, "reason": "hash mismatch"}
+                return {
+                    "valid": False,
+                    "integrity": "TAMPERED",
+                    "tamper_detected": True,
+                    "broken_at_index": idx,
+                    "reason": "hash mismatch",
+                }
             expected_prev = entry["hash"]
-        return {"valid": True, "length": len(self.entries), "broken_at_index": None}
+        return {
+            "valid": True,
+            "integrity": "VALID",
+            "tamper_detected": False,
+            "length": len(self.entries),
+            "broken_at_index": None,
+        }
