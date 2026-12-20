@@ -1,4 +1,5 @@
 import json
+import math
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -19,7 +20,6 @@ def _evaluate_compat_local(req: AdvisoryDecisionRequest) -> Dict[str, Any]:
     """Strict, fail-closed local evaluator mirroring policy/policies.cedar when cedarpy cannot compile (e.g., Android ARM)."""
     reasons: List[str] = []
 
-    # Hard FORBID rules
     if req.data_age_minutes > req.max_age_minutes:
         reasons.append(f"FORBID: telemetry stale ({req.data_age_minutes}m > {req.max_age_minutes}m limit)")
     if req.action == "publish_advisory" and req.composite_risk_score >= 65 and not req.human_approved:
@@ -34,7 +34,6 @@ def _evaluate_compat_local(req: AdvisoryDecisionRequest) -> Dict[str, Any]:
             "reasons": reasons,
         }
 
-    # Explicit PERMIT rules
     if req.principal_role == "operator" and req.action == "publish_advisory":
         if req.data_age_minutes <= req.max_age_minutes and req.evidence_ratio >= req.min_evidence_ratio:
             return {
@@ -86,20 +85,20 @@ def evaluate_policy(req: AdvisoryDecisionRequest) -> Dict[str, Any]:
             {"uid": {"type": "Role", "id": req.principal_role}, "attrs": {}, "parents": []},
             {"uid": {"type": "Corridor", "id": req.corridor_id}, "attrs": {}, "parents": []},
         ]
+        # Fail-closed integer encoding for Cedar Long comparisons
         request = {
             "principal": f'Role::"{req.principal_role}"',
             "action": f'Action::"{req.action}"',
             "resource": f'Corridor::"{req.corridor_id}"',
             "context": {
-                "data_age_minutes": int(round(req.data_age_minutes)),
-                "max_age_minutes": int(round(req.max_age_minutes)),
-                "evidence_ratio": int(round(req.evidence_ratio * 100)),
-                "min_evidence_ratio": int(round(req.min_evidence_ratio * 100)),
-                "composite_risk_score": int(round(req.composite_risk_score)),
+                "data_age_minutes": math.ceil(req.data_age_minutes),
+                "max_age_minutes": math.floor(req.max_age_minutes),
+                "evidence_ratio": math.floor(req.evidence_ratio * 1000),
+                "min_evidence_ratio": math.ceil(req.min_evidence_ratio * 1000),
+                "composite_risk_score": math.floor(req.composite_risk_score),
                 "human_approved": req.human_approved,
             },
         }
-        # Note: policies.cedar uses float comparisons; fallback safely if cedarpy raises type errors
         try:
             auth = cedarpy.is_authorized(request, policies, json.dumps(entities))
             allowed = auth.decision == cedarpy.Decision.Allow

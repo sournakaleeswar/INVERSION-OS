@@ -33,7 +33,7 @@ Highway corridor operators, agricultural planners, and urban air-quality respond
     pytest -v --tb=short
 
 ## Verification
-* **23/23 passing automated tests** (`tests/test_inversion_os.py`) covering telemetry freshness, terrain classes, fog/frost/CAPI physics, corridor penalties, Cedar forbid rules, and audit-chain tamper detection.
+* **26/26 passing automated tests** (`tests/test_inversion_os.py`) covering telemetry freshness, terrain classes, fog/frost/CAPI physics, corridor penalties, Cedar forbid rules, and audit-chain tamper detection.
 * **GitHub Actions CI** (`.github/workflows/tests.yml`) runs automatically on every push.
 
 ## Attribution & Disclaimers
